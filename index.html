@@ -96,6 +96,19 @@
         </header>
 
         <main>
+            <!-- API Key Section -->
+            <section id="api-key-section" class="glass-card rounded-2xl shadow-lg p-6 md:p-8 mb-8">
+                <h2 class="text-xl font-bold text-gray-800 mb-2">Gemini APIキー</h2>
+                <p class="text-gray-600 mb-4 text-sm">外部キーは必要なときにその都度作成し、ここに入力してください。キーはこのブラウザ内（localStorage）にだけ保存され、GoogleのAPI以外へは送られません。コードやGitHubには書き込まないでください。<a class="text-indigo-600 underline" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Google AI Studioでキーを作成</a></p>
+                <label for="gemini-api-key" class="block text-sm font-medium text-gray-700 mb-1">APIキー</label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input id="gemini-api-key" type="password" autocomplete="off" placeholder="AIza... または AQ...." class="flex-1 p-3 border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                    <button id="save-api-key-btn" type="button" class="btn-primary font-bold py-3 px-4 rounded-lg shadow-md">保存</button>
+                    <button id="clear-api-key-btn" type="button" class="font-bold py-3 px-4 rounded-lg shadow-md bg-white text-red-600 border border-red-200 hover:bg-red-50 transition">削除</button>
+                </div>
+                <p id="api-key-status" class="text-sm text-gray-600 mt-2" role="status"></p>
+            </section>
+
             <!-- Input Section -->
             <section id="input-section" class="glass-card rounded-2xl shadow-lg p-6 md:p-8 mb-8">
                 <h2 class="text-xl font-bold text-gray-800 mb-2">情景を入力</h2>
@@ -184,10 +197,63 @@
             let historyData = [];
             const HISTORY_STORAGE_KEY = 'creativeWritingHistory';
             let historyCounter = 0;
-
             // --- API & Config ---
-            const apiKey = "AIzaSyAHltGAm3g3C6Jx0rZ_xWYXSLLWwYSFZtE";
-            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+            // 外部キーはコードに埋め込まず、必要なときに作成して入力欄から受け取る。
+            // 保存先はこのブラウザの localStorage のみ。
+            const GEMINI_MODEL = 'gemini-flash-latest';
+            const API_KEY_STORAGE_KEY = 'geminiApiKey';
+            const apiKeyInput = document.getElementById('gemini-api-key');
+            const saveApiKeyBtn = document.getElementById('save-api-key-btn');
+            const clearApiKeyBtn = document.getElementById('clear-api-key-btn');
+            const apiKeyStatus = document.getElementById('api-key-status');
+
+            function updateApiKeyStatus() {
+                if (!apiKeyStatus) return;
+                apiKeyStatus.textContent = localStorage.getItem(API_KEY_STORAGE_KEY)
+                    ? '保存済みのキーがあります。使い終わったら「削除」と、Google側でのキー削除も行ってください。'
+                    : 'キーは未保存です。生成機能を使うときに作成して入力してください。';
+            }
+            if (apiKeyInput) {
+                apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+            }
+            if (saveApiKeyBtn) {
+                saveApiKeyBtn.addEventListener('click', () => {
+                    const value = apiKeyInput.value.trim();
+                    if (!value) {
+                        alert('APIキーを入力してください。');
+                        apiKeyInput.focus();
+                        return;
+                    }
+                    localStorage.setItem(API_KEY_STORAGE_KEY, value);
+                    updateApiKeyStatus();
+                });
+            }
+            if (clearApiKeyBtn) {
+                clearApiKeyBtn.addEventListener('click', () => {
+                    localStorage.removeItem(API_KEY_STORAGE_KEY);
+                    if (apiKeyInput) apiKeyInput.value = '';
+                    updateApiKeyStatus();
+                });
+            }
+            updateApiKeyStatus();
+
+            function getApiKey() {
+                return (apiKeyInput && apiKeyInput.value.trim()) || localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+            }
+
+            async function fetchGemini(payload) {
+                const apiKey = getApiKey();
+                if (!apiKey) {
+                    alert('Gemini APIキーを入力してください。キーは必要なときにその都度作成できます。');
+                    if (apiKeyInput) apiKeyInput.focus();
+                    throw new Error('APIキーが未入力です');
+                }
+                return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                    body: JSON.stringify(payload)
+                });
+            }
 
             const senseConfig = {
                 sight: { title: "視覚 - Sight", color: "#3b82f6", icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>` },
@@ -265,7 +331,7 @@
                         }
                     };
 
-                    const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    const response = await fetchGemini(payload);
                     if (!response.ok) { throw new Error(`API Error: ${response.statusText}`); }
                     
                     const result = await response.json();
@@ -450,7 +516,7 @@
                         ...(generationConfig && { generationConfig })
                     };
 
-                    const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    const response = await fetchGemini(payload);
                     if (!response.ok) throw new Error(`API Error: ${response.statusText}`);
                     
                     const result = await response.json();
